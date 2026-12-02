@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<root>
+  <name>QR Code Label (CN enhanced fork)</name>
+  <key>qrcodelabelcn</key>
+  <state>stable</state>
+  <logo>https://raw.githubusercontent.com/KissWam/qrcodelabel/main/qrcodelabel.png</logo>
+
+  <description>
+    <short>
+      <en>Generate QR code inventory labels for label printers, with GLPI 12 and CJK support</en>
+      <zh_CN>生成二维码资产标签，支持 GLPI 12 与中文打印</zh_CN>
+    </short>
+    <long>
+      <en>Enhanced fork of tienou/glpi-qrcodelabel. Generates PDF or PNG inventory labels containing a QR code (link to the GLPI asset), asset name, type, serial number, location, inventory date, company logo and owner text. PDF output (A4 sheets) or individual PNG for Brother P-Touch Cube printers via iPrint&amp;Label; 24/25/36/50 mm tapes; five color modes; reusable print profiles; single or bulk generation.
+
+This fork adds: full GLPI 12 support (rightname declaration fix, K_ALLOWED_PATHS for TCPDF font sandbox, glpi_groups_items migration, version-branched CSRF, custom asset types); Chinese label printing with a bundled Droid Sans Fallback CJK font and per-run font splitting for mixed CJK/Latin text; configurable label content per line and per profile; and integration with the Fields plugin.</en>
+      <zh_CN>本插件 Fork 自 tienou/glpi-qrcodelabel。生成 PDF 或 PNG 资产标签，包含二维码（指向 GLPI 资产页）、资产名称、类型、序列号、位置、盘点日期、公司 logo 与归属文本。支持 A4 PDF 批量打印或 Brother P-Touch Cube 单张 PNG（iPrint&amp;Label）；24/25/36/50 mm 标签带；五种颜色模式；可复用打印配置；单张或批量生成。
+
+本 Fork 新增：完整 GLPI 12 支持（rightname 声明修复、TCPDF 字体沙箱 K_ALLOWED_PATHS、glpi_groups_items 迁移、按版本的 CSRF 处理、自定义资产类型）；中文标签打印（内置 Droid Sans Fallback CJK 字体，按 CJK/拉丁分段渲染混合文本）；逐行与每配置档可配置标签内容；Fields 插件字段接入。</zh_CN>
+    </long>
+  </description>
+
+  <homepage>https://github.com/KissWam/qrcodelabel</homepage>
+  <download>https://github.com/KissWam/qrcodelabel/releases</download>
+  <issues>https://github.com/KissWam/qrcodelabel/issues</issues>
+  <readme>https://raw.githubusercontent.com/KissWam/qrcodelabel/main/README.md</readme>
+  <changelog>https://raw.githubusercontent.com/KissWam/qrcodelabel/main/CHANGELOG.md</changelog>
+
+  <authors>
+    <author>Etienne Gaillard (upstream)</author>
+    <author>KISSWAM (fork enhancements)</author>
+  </authors>
+
+  <versions>
+    <version>
+      <num>1.8.2</num>
+      <compatibility>~10.0.0 || ~11.0.0 || ~12.0.0</compatibility>
+      <download_url>https://github.com/KissWam/qrcodelabel/releases/download/v1.8.2/qrcodelabelcn-1.8.2.zip</download_url>
+    </version>
+  </versions>
+
+  <langs>
+    <lang>en_GB</lang>
+    <lang>fr_FR</lang>
+    <lang>zh_CN</lang>
+  </langs>
+
+  <license>AGPL v3+</license>
+
+  <tags>
+    <en>
+      <tag>label</tag>
+      <tag>QRcode</tag>
+      <tag>inventory</tag>
+      <tag>print</tag>
+      <tag>PDF</tag>
+      <tag>PNG</tag>
+      <tag>CJK</tag>
+    </en>
+    <zh_CN>
+      <tag>标签</tag>
+      <tag>二维码</tag>
+      <tag>资产</tag>
+      <tag>打印</tag>
+      <tag>中文</tag>
+    </zh_CN>
+  </tags>
+
+  <screenshots>
+    <screenshot>https://raw.githubusercontent.com/KissWam/qrcodelabel/main/qrcodelabel.png</screenshot>
+  </screenshots>
+</root>
