@@ -19,8 +19,7 @@ use Session;
 
 class Profile extends CommonGLPI {
 
-   // $rightname is inherited from CommonGLPI and assigned at runtime in
-   // plugin_init_qrcodelabel() — see the note in Label.php (GLPI 12 typed it).
+   public static string $rightname = 'profile';
 
    static function getTypeName($nb = 0) {
       return __('QR Code Label', 'qrcodelabel');

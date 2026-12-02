@@ -26,7 +26,7 @@
    ------------------------------------------------------------------------
 
    @package   Plugin QR Code Label
-   @author    Etienne Gaillard
+   @author    KISSWAM
    @copyright Copyright (c) 2026 Etienne Gaillard
    @license   AGPL License 3.0 or (at your option) any later version
    @link      https://github.com/tienou/glpi-qrcodelabel
@@ -40,7 +40,7 @@ use GlpiPlugin\Qrcodelabel\Config;
 use GlpiPlugin\Qrcodelabel\Label;
 use GlpiPlugin\Qrcodelabel\Profile;
 
-define("PLUGIN_QRCODELABEL_VERSION", "1.8.2");
+define("PLUGIN_QRCODELABEL_VERSION", "1.8.12");
 
 // Minimal GLPI version, inclusive
 define('PLUGIN_QRCODELABEL_MIN_GLPI', '10.0.0');
@@ -132,13 +132,12 @@ function plugin_qrcodelabel_is_supported_itemtype($itemtype): bool {
 function plugin_init_qrcodelabel() {
    global $PLUGIN_HOOKS;
 
-   // GLPI 12 declares `public static string $rightname` on CommonGLPI, so a
-   // child class cannot redeclare it without a type (fatal on GLPI 12) nor
-   // with a type (fatal on GLPI 10/11, where the parent is untyped). Assign
-   // the inherited property at runtime instead — valid on all versions.
-   Label::$rightname   = 'plugin_qrcodelabel_label';
-   Config::$rightname  = 'plugin_qrcodelabel_config';
-   Profile::$rightname = 'profile';
+   // $rightname is declared (typed) directly in each plugin class file
+   // (src/Label.php, src/Config.php, src/Profile.php). Do NOT assign it at
+   // runtime here: runtime assignment pollutes the static slot shared with
+   // core classes that do not redeclare $rightname (e.g. Item_Ticket),
+   // which silently breaks the "create ticket for this item" permission
+   // check for every non-Super-Admin profile.
 
    // TCPDF 12 sandboxes local file reads to a fixed allow-list that does not
    // include GLPI's data directories. Declaring the plugin font directory here
@@ -192,7 +191,7 @@ function plugin_version_qrcodelabel() {
       'shortname'      => 'qrcodelabel',
       'version'        => PLUGIN_QRCODELABEL_VERSION,
       'license'        => 'AGPLv3+',
-      'author'         => 'Etienne Gaillard',
+      'author'         => 'KISSWAM',
       'homepage'       => 'https://github.com/tienou/glpi-qrcodelabel',
       'requirements'   => [
          'glpi' => [

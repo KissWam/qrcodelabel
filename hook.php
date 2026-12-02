@@ -22,15 +22,24 @@ function plugin_qrcodelabel_MassiveActions($itemtype) {
       return [];
    }
 
-   $action = Label::class . MassiveAction::CLASS_ACTION_SEPARATOR . 'GenerateLabels';
+   $action  = Label::class . MassiveAction::CLASS_ACTION_SEPARATOR . 'GenerateLabels';
+   $action2 = Label::class . MassiveAction::CLASS_ACTION_SEPARATOR . 'PrintLabels';
    $label  = '<i class="fas fa-qrcode"></i> '
            . htmlspecialchars(
               __('QR Code Label', 'qrcodelabel') . ' - ' . __('Print QR labels', 'qrcodelabel'),
               ENT_QUOTES,
               'UTF-8'
            );
+   // Second action: same job, but the labels are sent straight to the browser
+   // print view instead of being packaged as a PDF/ZIP download.
+   $label2 = '<i class="fas fa-print"></i> '
+           . htmlspecialchars(
+              __('QR Code Label', 'qrcodelabel') . ' - ' . __('Print in browser', 'qrcodelabel'),
+              ENT_QUOTES,
+              'UTF-8'
+           );
 
-   return [$action => $label];
+   return [$action => $label, $action2 => $label2];
 }
 
 
@@ -66,6 +75,8 @@ function plugin_qrcodelabel_install() {
             `output_format` VARCHAR(10)   NOT NULL DEFAULT 'pdf',
             `show_location` TINYINT(1)    NOT NULL DEFAULT 0,
             `label_fields`  TEXT          NULL,
+            `line_spacing`  DECIMAL(4,2)  NOT NULL DEFAULT 1.00,
+            `print_rotate`  SMALLINT      NOT NULL DEFAULT 0,
             PRIMARY KEY (`id`)
          ) ENGINE=InnoDB
            DEFAULT CHARSET={$default_charset}
@@ -88,6 +99,8 @@ function plugin_qrcodelabel_install() {
          'output_format' => 'pdf',
          'show_location' => 0,
          'label_fields'  => '',
+         'line_spacing'  => 1.00,
+         'print_rotate'  => 0,
       ]);
    } else {
       $migration = new Migration(PLUGIN_QRCODELABEL_VERSION);
@@ -124,6 +137,31 @@ function plugin_qrcodelabel_install() {
             ['after' => 'is_default']
          );
       }
+      // v1.8.5: operator controlled line spacing (1.00 = historical layout).
+      // On print profiles NULL means "inherit the global value".
+      $migration->addField(
+         'glpi_plugin_qrcodelabel_configs',
+         'line_spacing',
+         "DECIMAL(4,2) NOT NULL DEFAULT 1.00",
+         ['after' => 'label_fields']
+      );
+      if ($DB->tableExists("glpi_plugin_qrcodelabel_printprofiles")) {
+         $migration->addField(
+            'glpi_plugin_qrcodelabel_printprofiles',
+            'line_spacing',
+            "DECIMAL(4,2) NULL DEFAULT NULL",
+            ['after' => 'label_fields']
+         );
+      }
+      // v1.8.10: raster rotation for the browser print view (0/90/180/270).
+      // Thermal drivers own the paper orientation, so a landscape raster can be
+      // clipped when the media is fed along its long side.
+      $migration->addField(
+         'glpi_plugin_qrcodelabel_configs',
+         'print_rotate',
+         "SMALLINT NOT NULL DEFAULT 0",
+         ['after' => 'line_spacing']
+      );
       $migration->executeMigration();
    }
 
@@ -140,6 +178,7 @@ function plugin_qrcodelabel_install() {
             `orientation`   VARCHAR(10)   NOT NULL DEFAULT 'Portrait',
             `is_default`    TINYINT(1)    NOT NULL DEFAULT 0,
             `label_fields`  TEXT          NULL,
+            `line_spacing`  DECIMAL(4,2)  NULL DEFAULT NULL,
             PRIMARY KEY (`id`)
          ) ENGINE=InnoDB
            DEFAULT CHARSET={$default_charset}

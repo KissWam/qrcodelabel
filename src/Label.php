@@ -29,11 +29,7 @@ use Session;
  */
 class Label extends CommonDBTM {
 
-   // NOTE: $rightname is NOT redeclared here. GLPI 12 types the inherited
-   // CommonGLPI::$rightname as `string`, which makes any untyped redeclaration
-   // a fatal error there — while a typed redeclaration is a fatal error on
-   // GLPI 10/11 (untyped parent). It is assigned at runtime in
-   // plugin_init_qrcodelabel() instead, which works on all three versions.
+   public static string $rightname = 'plugin_qrcodelabel_label';
 
    /** Maximum number of copies per asset (PDF sheet). */
    public const MAX_COPIES = 50;
@@ -69,6 +65,13 @@ class Label extends CommonDBTM {
          'font_loc' => 6, 'font_inv' => 5.5,
          'logo_h' => 13, 'top_m' => 3, 'bot_m' => 3,
          'name_base' => 10, 'text_top' => 4, 'bottom_base' => 30,
+      ],
+      '40mm' => [
+         'label_w' => 90, 'label_h' => 40, 'qr_size' => 18,
+         'font_name' => 10, 'font_type' => 6, 'font_sn' => 7,
+         'font_loc' => 6.5, 'font_inv' => 6,
+         'logo_h' => 14.5, 'top_m' => 3, 'bot_m' => 3,
+         'name_base' => 11, 'text_top' => 4, 'bottom_base' => 33.5,
       ],
       '50mm' => [
          'label_w' => 90, 'label_h' => 50, 'qr_size' => 26,
@@ -474,15 +477,14 @@ class Label extends CommonDBTM {
       }
       echo "</td></tr>";
 
-      // Copies only make sense on a PDF sheet: PNG export produces one image
-      // per asset (copies are set in the printer app).
-      if (self::getOutputFormat() !== 'png') {
-         echo "<tr class='" . self::e($rowClass) . "'>";
-         echo "<td>" . self::e(__('Number of copies', 'qrcodelabel')) . "</td><td>";
-         echo "<input type='number' name='nb_copies' value='1' min='1' max='" . self::MAX_COPIES
-            . "' step='1' class='form-control' style='width: 7em'>";
-         echo "</td></tr>";
-      }
+      // Copies: one page per copy on the browser print view and one per
+      // sub-label on a PDF sheet. The PNG *download* still dedupes to one file
+      // per asset (the Brother app sets the count), so copies never hurt.
+      echo "<tr class='" . self::e($rowClass) . "'>";
+      echo "<td>" . self::e(__('Number of copies', 'qrcodelabel')) . "</td><td>";
+      echo "<input type='number' name='nb_copies' value='1' min='1' max='" . self::MAX_COPIES
+         . "' step='1' class='form-control' style='width: 7em'>";
+      echo "</td></tr>";
    }
 
    /**
@@ -503,6 +505,9 @@ class Label extends CommonDBTM {
       // Generate button
       echo "<tr><td class='tab_bg_1' colspan='2' align='center'>";
       echo "<input type='submit' value='" . self::e(__('Generate', 'qrcodelabel')) . "' class='submit'>";
+      echo " <input type='submit' value='" . self::e(__('Print (browser)', 'qrcodelabel')) . "' class='submit'"
+         . " style='margin-left:10px'"
+         . " formaction='" . self::e(self::getWebPath() . '/front/print.page.php') . "'>";
       echo "</td></tr>";
 
       echo "</table></div>";
@@ -512,7 +517,8 @@ class Label extends CommonDBTM {
    // ── Massive Action form ────────────────────────────────────────────────────
 
    static function showMassiveActionsSubForm(MassiveAction $ma): bool {
-      if ($ma->getAction() !== 'GenerateLabels') {
+      $action = (string)$ma->getAction();
+      if ($action !== 'GenerateLabels' && $action !== 'PrintLabels') {
          return false;
       }
       if (!Session::haveRight(self::$rightname, CREATE)) {
@@ -522,7 +528,12 @@ class Label extends CommonDBTM {
       echo "<table class='mx-auto'>";
       self::showGenerationFields('');
       echo '</table><br/>';
-      echo Html::submit(__('Generate', 'qrcodelabel'), ['name' => 'massiveaction']);
+      echo Html::submit(
+         $action === 'PrintLabels'
+            ? __('Print (browser)', 'qrcodelabel')
+            : __('Generate', 'qrcodelabel'),
+         ['name' => 'massiveaction']
+      );
 
       return true;
    }
@@ -591,13 +602,21 @@ class Label extends CommonDBTM {
          'orientation'   => $profile['orientation'],
          'owner_text'    => self::rawText(trim((string)($config['owner_text'] ?? ''))),
          'fields'        => Fields::parse($fieldsRaw, $config),
+         // Line spacing: the profile value wins, NULL inherits the global one.
+         'line_spacing'  => Fields::spacing(
+            $profile['line_spacing'] ?? null,
+            $config['line_spacing'] ?? null
+         ),
+         // Print raster rotation: a printer/media characteristic, so it is global.
+         'print_rotate'  => self::sanitizeRotation($config['print_rotate'] ?? 0),
       ];
    }
 
    // ── Massive Action processing ──────────────────────────────────────────────
 
    static function processMassiveActionsForOneItemtype(MassiveAction $ma, CommonDBTM $item, array $ids): void {
-      if ($ma->getAction() !== 'GenerateLabels') {
+      $action = (string)$ma->getAction();
+      if ($action !== 'GenerateLabels' && $action !== 'PrintLabels') {
          return;
       }
       if (!Session::haveRight(self::$rightname, CREATE)
@@ -631,11 +650,30 @@ class Label extends CommonDBTM {
             $denied[] = $id;
             continue;
          }
-         $data = self::buildAssetData($item);
-         for ($c = 0; $c < $copies; $c++) {
-            $assets[] = $data;
+         if ($action === 'GenerateLabels') {
+            $data = self::buildAssetData($item);
+            for ($c = 0; $c < $copies; $c++) {
+               $assets[] = $data;
+            }
          }
          $okIds[] = $id;
+      }
+
+      if ($action === 'PrintLabels') {
+         // The page itself is rendered by front/print.batch.php, not here (see
+         // queuePrintBatch): rendering exits the request.
+         self::queuePrintBatch($item->getType(), $okIds, (int)$profile['id'], $copies);
+         if ($okIds) {
+            $ma->itemDone($item->getType(), $okIds, MassiveAction::ACTION_OK);
+         }
+         if ($koIds) {
+            $ma->itemDone($item->getType(), $koIds, MassiveAction::ACTION_KO);
+         }
+         if ($denied) {
+            $ma->itemDone($item->getType(), $denied, MassiveAction::ACTION_NORIGHT);
+         }
+         $ma->setRedirect(self::getWebPath() . '/front/print.batch.php');
+         return;
       }
 
       $ok = false;
@@ -665,6 +703,43 @@ class Label extends CommonDBTM {
       if ($denied) {
          $ma->itemDone($item->getType(), $denied, MassiveAction::ACTION_NORIGHT);
       }
+   }
+
+   /** Batch token of the current request (one massive action = one batch). */
+   private static ?string $printBatchToken = null;
+
+   /**
+    * Accumulate the assets selected by a "Print in browser" massive action.
+    *
+    * GLPI calls processMassiveActionsForOneItemtype() once per selected item
+    * type inside the same request. Rendering the print page there would exit
+    * the request and silently drop every following item type, so the selection
+    * is accumulated in the session and front/print.batch.php renders it once,
+    * after the action redirect.
+    *
+    * @param string $itemtype Selected item type.
+    * @param array  $ids      Ids that passed the READ check.
+    * @param int    $profileId Print profile chosen in the action form.
+    * @param int    $copies   Copies per asset.
+    */
+   private static function queuePrintBatch(string $itemtype, array $ids, int $profileId, int $copies): void {
+      if (self::$printBatchToken === null) {
+         self::$printBatchToken = bin2hex(random_bytes(8));
+      }
+      $batch = $_SESSION['qrcodelabel_printbatch'] ?? null;
+      if (!is_array($batch) || ($batch['token'] ?? '') !== self::$printBatchToken) {
+         $batch = [
+            'token'      => self::$printBatchToken,
+            'profile_id' => $profileId,
+            'copies'     => $copies,
+            'items'      => [],
+            'ts'         => time(),
+         ];
+      }
+      foreach ($ids as $id) {
+         $batch['items'][] = [$itemtype, (int)$id];
+      }
+      $_SESSION['qrcodelabel_printbatch'] = $batch;
    }
 
    /**
@@ -1042,8 +1117,15 @@ class Label extends CommonDBTM {
 
       $asc   = 0.75 * self::PT_MM;  // ascender height per pt
       $desc  = 0.22 * self::PT_MM;  // descender depth per pt
-      $pitch = 1.2 * self::PT_MM;   // minimal baseline-to-baseline distance per pt
-      $kMax  = 1.75;                // airy spacing used when there is room
+
+      // Line spacing is operator controlled and multiplies the air the auto-fit
+      // would use anyway, so 1.00 reproduces the historical rhythm and any other
+      // value scales those gaps (the fit loop below then shrinks the fonts when
+      // the result no longer fits).
+      $spacing = Fields::spacing($opt['line_spacing'] ?? null);
+      $pitch   = 1.2 * self::PT_MM;   // natural leading per pt
+      $kMax    = 1.75;                // airy fill used when there is room
+      $kMin    = 0.75;                // compression floor when space is short
 
       $nameBase = (float)$ts['name_base'];
       $textTop  = (float)$ts['text_top'];
@@ -1051,13 +1133,16 @@ class Label extends CommonDBTM {
 
       // Attempts [font scale, raise text into the top margin]: nominal position
       // with comfortable spacing, then the block raised, then all fonts scaled
-      // down together (last attempt always wins).
+      // down together (last attempt always wins). A 0.02 grid keeps the
+      // requested spacing distinguishable at the top of the range, where the
+      // block only fits by shrinking the fonts.
       $attempts = [[1.0, false]];
-      for ($s = 1.0; $s >= 0.599; $s -= 0.05) {
+      for ($s = 1.0; $s >= 0.599; $s -= 0.02) {
          $attempts[] = [round($s, 2), true];
       }
 
       $count  = count($lines);
+
       $result = [];
       foreach ($attempts as $n => [$scale, $raise]) {
          $isLast = ($n === count($attempts) - 1);
@@ -1069,22 +1154,46 @@ class Label extends CommonDBTM {
 
          $firstBase = $raise ? min($nameBase, $textTop + $pts[0] * $asc) : $nameBase;
          $lastDesc  = $pts[$count - 1] * $desc;
+         $avail     = $bottom - $lastDesc - $firstBase;
 
-         $needed = 0.0;
+         // Glyph skeleton: what the boxes alone occupy from the first baseline
+         // to the last one, i.e. with no air added between the lines.
+         $skeleton = 0.0;
+         $natural  = 0.0;
          for ($i = 1; $i < $count; $i++) {
-            $needed += $pts[$i] * $pitch;
+            $skeleton += $desc * $pts[$i - 1] + $asc * $pts[$i];
+            $natural  += $pts[$i] * $pitch;
          }
-         $avail = $bottom - $lastDesc - $firstBase;
+         $fill = $natural > 0.0 ? min($kMax, max($kMin, $avail / $natural)) : 1.0;
 
-         if ($needed > 0 && $needed > $avail && !$isLast) {
-            continue; // does not fit yet: try the next attempt
+         // Historical block height (first baseline -> last baseline) at 1.00: the
+         // air it holds is then spread equally over every pair of lines. Sizing
+         // the air per pair instead - proportional to the following line's font
+         // size, as this used to - is what makes a mixed-size label look uneven:
+         // the big name pushed a wide void above it and a narrow one below.
+         // 1.00 therefore reproduces the historical total height exactly, while
+         // any other value scales the air by that factor (and the fit loop below
+         // shrinks the fonts when the taller block no longer fits).
+         $pairs  = max(0, $count - 1);
+         $hist   = $natural * $fill;
+         $gap    = $pairs > 0 ? max(0.0, ($hist - $skeleton) / $pairs) * $spacing : 0.0;
+         $needed = $skeleton + $pairs * $gap;
+
+         if ($needed > $avail + 0.01 && !$isLast) {
+            continue; // does not fit with the requested spacing: shrink the fonts
          }
-         $k = $needed > 0 ? min($kMax, max(0.75, $avail / $needed)) : 1.0;
+         if ($needed > $avail && $pairs > 0) {
+            // last resort: keep the fonts and squeeze the air so nothing is cut
+            $gap    = max(0.0, ($avail - $skeleton) / $pairs);
+            $needed = $skeleton + $pairs * $gap;
+         }
 
          $y = $firstBase;
          foreach ($lines as $i => $line) {
             if ($i > 0) {
-               $y += $pts[$i] * $pitch * $k;
+               // descender of the line above + the block gap + ascender of this
+               // line: the ink-to-ink distance is identical for every pair.
+               $y += $desc * $pts[$i - 1] + $gap + $asc * $pts[$i];
             }
             $result[] = [
                'text'     => self::fitText($line['text'], $textW, $pts[$i], $line['style'], $measure),
@@ -1192,6 +1301,7 @@ class Label extends CommonDBTM {
       $layoutOpt = [
          'fields'        => $params['fields'] ?? null,
          'owner_text'    => (string)($params['owner_text'] ?? ''),
+         'line_spacing'  => $params['line_spacing'] ?? Fields::SPACING_DEFAULT,
       ];
 
       // ── Render loop ───────────────────────────────────────────────────────
@@ -1518,6 +1628,7 @@ class Label extends CommonDBTM {
       $layoutOpt = [
          'fields'        => $params['fields'] ?? null,
          'owner_text'    => (string)($params['owner_text'] ?? ''),
+         'line_spacing'  => $params['line_spacing'] ?? Fields::SPACING_DEFAULT,
       ];
 
       foreach (self::layoutText($ts, $asset, $layoutOpt, $textWPx / $mmToPx, $measure) as $line) {
@@ -1620,6 +1731,206 @@ class Label extends CommonDBTM {
       foreach ($pngPaths as $p) { @unlink($p); }
 
       return is_file($zipPath) ? $zipPath : false;
+   }
+
+   // ── Browser print view (any label printer driver, e.g. Gainscha GP-1134T) ─
+
+   /**
+    * Public accessor for a tape preset.
+    *
+    * @return array|null The preset (label_w, label_h, ...) or null.
+    */
+   static function getTapeSize(string $key): ?array {
+      return self::$tapeSizes[$key] ?? null;
+   }
+
+   /**
+    * Keys of every defined tape preset.
+    *
+    * Used as the single source of truth for input validation: a whitelist
+    * duplicated in the controllers silently dropped any newly added preset
+    * (a "90 × 40 mm" choice was saved back as "36 mm").
+    *
+    * @return string[] e.g. ['24mm', '25mm', '36mm', '40mm', '50mm']
+    */
+   static function getTapeSizeKeys(): array {
+      return array_keys(self::$tapeSizes);
+   }
+
+   // ── Print raster rotation ────────────────────────────────────────────────
+   //
+   // Thermal label drivers decide the page orientation themselves: the media
+   // geometry comes from the driver's paper definition, and the browser dialog
+   // only proposes a size. When the label is fed with its long side along the
+   // paper path (a "portrait" paper), a landscape raster is clipped at the
+   // paper width instead of being rotated, so the operator has to rotate the
+   // raster before it is sent. 0/90/180/270 keeps the geometry exact.
+
+   static function sanitizeRotation($value): int {
+      $deg = (int)$value;
+      return in_array($deg, [0, 90, 180, 270], true) ? $deg : 0;
+   }
+
+   /**
+    * Rotate a PNG file clockwise by 0/90/180/270 and return the new temp path
+    * (the source file is left alone). Returns null when GD cannot do it.
+    */
+   static function rotatePngFile(string $path, int $deg): ?string {
+      $deg = self::sanitizeRotation($deg);
+      if ($deg === 0 || !is_file($path) || !function_exists('imagerotate')) {
+         return null;
+      }
+      $data = @file_get_contents($path);
+      if ($data === false) {
+         return null;
+      }
+      $src = @imagecreatefromstring($data);
+      if (!$src) {
+         return null;
+      }
+      // GD rotates counter-clockwise for positive angles and interpolates the
+      // background; a plain white fill matches the label background in bw mode
+      // and is exact (no resampling) for multiples of 90 degrees.
+      $bg  = imagecolorallocate($src, 255, 255, 255);
+      $dst = @imagerotate($src, -$deg, $bg);
+      imagedestroy($src);
+      if (!$dst) {
+         return null;
+      }
+      $out = tempnam(GLPI_TMP_DIR, 'qclrot');
+      if ($out === false) {
+         imagedestroy($dst);
+         return null;
+      }
+      $out .= '.png';
+      imagepng($dst, $out);
+      imagedestroy($dst);
+      return is_file($out) ? $out : null;
+   }
+
+   /**
+    * Emit the print page.
+    *
+    * @param  array $assets  One asset per printed page (copies included).
+    * @param  array $params  Label parameters (tape_size drives the page size).
+    * @param  array $repost  How the rotation switcher re-runs this job:
+    *                        ['action' => url, 'fields' => [name => value]].
+    *                        Omitted = re-post the current POST to print.page.php
+    *                        (single-asset view); the batch view passes its own
+    *                        target because its POST carries no items_id.
+    * @return bool           False when no page could be rendered.
+    */
+   static function renderPrintPage(array $assets, array $params, array $repost = []): bool {
+      $tapeSize = $params['tape_size'] ?? '36mm';
+      $ts       = self::getTapeSize($tapeSize);
+      if (!$ts) {
+         $tapeSize = '36mm';
+         $ts       = self::getTapeSize($tapeSize);
+      }
+
+      $rotate = self::sanitizeRotation($params['print_rotate'] ?? 0);
+
+      $pages = [];
+      foreach ($assets as $asset) {
+         if ($asset === null) {
+            continue;
+         }
+         $path = self::printPNG($asset, $params, 300);
+         if (!$path || !is_file($path)) {
+            return false;
+         }
+         if ($rotate !== 0) {
+            $rotated = self::rotatePngFile($path, $rotate);
+            if ($rotated !== null) {
+               @unlink($path);
+               $path = $rotated;
+            }
+         }
+         $pages[] = 'data:image/png;base64,'
+            . base64_encode((string)file_get_contents($path));
+         @unlink($path); // embedded in the HTML, do not leave the temp copy behind
+      }
+      if (empty($pages)) {
+         return false;
+      }
+
+      $w = (float)$ts['label_w'];
+      $h = (float)$ts['label_h'];
+      // 90/270 swap the sheet: the raster is rotated, so the paper must follow.
+      $pageW = ($rotate === 90 || $rotate === 270) ? $h : $w;
+      $pageH = ($rotate === 90 || $rotate === 270) ? $w : $h;
+
+      while (ob_get_level() > 0) { @ob_end_clean(); }
+      header('Content-Type: text/html; charset=UTF-8');
+
+      echo "<!DOCTYPE html>\n<html><head><meta charset='utf-8'><meta name='viewport'"
+         . " content='width=device-width'><title>"
+         . self::e(__('QR Code Labels', 'qrcodelabel')) . "</title><style>";
+      echo "@page { size: {$pageW}mm {$pageH}mm; margin: 0; }";
+      echo "html,body { margin:0; padding:0; background:#e9e9e9; }";
+      echo ".toolbar { padding:8px 14px; background:#fff; border-bottom:1px solid #bbb;"
+         . " font:14px/1.6 sans-serif; }";
+      echo ".toolbar button { margin-left:6px; padding:4px 10px; cursor:pointer; }";
+      echo ".toolbar .cur { font-weight:bold; }";
+      // Break *between* labels only: a trailing break-after on the last label
+      // yields an extra blank page whenever anything follows it in the body
+      // (the print script did), which is what made a 1-copy job show 2 pages.
+      echo ".lblwrap + .lblwrap { page-break-before: always; break-before: page; }";
+      echo "img.lbl { display:block; vertical-align:top; width:{$pageW}mm; height:{$pageH}mm; }";
+      echo "@media print { .toolbar { display:none; } html,body { background:#fff; } }";
+      echo "</style></head><body>";
+
+      echo "<div class='toolbar'><strong>"
+         . self::e(__('QR Code Labels', 'qrcodelabel')) . "</strong> ({$pageW} &times; {$pageH} mm &mdash; "
+         . self::e(__('300 dpi, 1:1', 'qrcodelabel')) . "): "
+         . self::e(__('In the print dialog pick the label printer driver; its paper size must match the label and the scale must stay at 100%.', 'qrcodelabel'));
+      echo "<button type='button' onclick='window.print()'>"
+         . self::e(__('Print', 'qrcodelabel')) . "</button>";
+      echo "<button type='button' onclick='history.back()'>"
+         . self::e(__('Back', 'qrcodelabel')) . "</button></div>";
+
+      // Rotation switcher: the driver owns the paper orientation, so the raster
+      // has to be rotated before it is sent. Each button re-runs the same job
+      // with a different angle, so the operator can pick the right one in one
+      // click and then store it in the configuration.
+      $swAction = (string)($repost['action'] ?? (self::getWebPath() . '/front/print.page.php'));
+      echo "<form method='post' id='qclrot' action='" . self::e($swAction) . "'>";
+      if (isset($repost['fields'])) {
+         // Batch view: the job description lives in the session, only the CSRF
+         // token has to travel with the button.
+         foreach ((array)$repost['fields'] as $k => $v) {
+            echo "<input type='hidden' name='" . self::e((string)$k) . "' value='"
+               . self::e((string)$v) . "'>";
+         }
+      } else {
+         foreach (['itemtype', 'items_id', 'profile_id', 'nb_copies', '_glpi_csrf_token'] as $keep) {
+            if (isset($_POST[$keep]) && is_scalar($_POST[$keep])) {
+               echo "<input type='hidden' name='" . self::e($keep) . "' value='"
+                  . self::e((string)$_POST[$keep]) . "'>";
+            }
+         }
+      }
+      echo "</form>";
+      echo "<div class='toolbar'><span>"
+         . self::e(__('Raster rotation', 'qrcodelabel')) . ":</span>";
+      foreach ([0, 90, 180, 270] as $deg) {
+         echo "<button form='qclrot' name='rotate' value='{$deg}'"
+            . " class='" . ($deg === $rotate ? 'cur' : '') . "'>"
+            . ($deg === $rotate ? "[ {$deg}° ]" : "{$deg}°") . "</button>";
+      }
+      echo "<span style='margin-left:16px;color:#666'>"
+         . self::e(__('If the label comes out sideways, try another angle - the printer driver decides the paper orientation, not the browser dialog.', 'qrcodelabel'))
+         . "</span></div>";
+
+      foreach ($pages as $dataUri) {
+         echo "<div class='lblwrap'><img class='lbl' alt='' src='" . $dataUri . "'></div>";
+      }
+
+      // Auto-open the print dialog once the images are laid out.
+      echo "<script>window.addEventListener('load',function(){"
+         . "setTimeout(function(){window.print();},350);});</script>";
+      echo "</body></html>";
+      return true;
    }
 
    // ── Token-based temp-file registry (PDF / PNG / ZIP) ────────────────────

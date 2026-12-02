@@ -7,6 +7,15 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+msgid "Use date"
+msgstr "使用日期"
+
+msgid "Order date"
+msgstr "订购日期"
+
+msgid "Delivery date"
+msgstr "交付日期"
+
 msgid "Add a print profile"
 msgstr "新增打印配置"
 
@@ -16,8 +25,14 @@ msgstr "添加字段"
 msgid "Alignment"
 msgstr "对齐"
 
-msgid "Approximate rendering. The generator also tightens spacing and shrinks the text when a label is too small."
-msgstr "近似预览。标签过小时，生成器还会压缩行距并缩小字号。"
+msgid "Approximate rendering. The generator also shrinks the text when the lines, including the line spacing, do not fit on the label."
+msgstr "近似预览。当各行（含行距）超出标签高度时，生成器会自动缩小字号。"
+
+msgid "Line spacing"
+msgstr "行距"
+
+msgid "1.00 = default layout. Above 1 adds air between the lines (the text shrinks to fit), below 1 packs them tighter."
+msgstr "1.00 为默认版式。大于 1 增行间留白（字号会自动缩小以适应），小于 1 则更紧凑。"
 
 msgid "Asset URL"
 msgstr "资产链接"
@@ -292,6 +307,9 @@ msgstr "纵向"
 msgid "Prefix"
 msgstr "前缀"
 
+msgid "Preview (%s)"
+msgstr "预览（%s）"
+
 msgid "Preview (36 mm)"
 msgstr "预览（36 mm）"
 
@@ -411,3 +429,54 @@ msgstr "例如：某某公司资产"
 
 msgid "e.g. S/N: "
 msgstr "例如：S/N: "
+
+msgid "Print (browser)"
+msgstr "打印（浏览器）"
+
+msgid "Print"
+msgstr "打印"
+
+msgid "Back"
+msgstr "返回"
+
+msgid "300 dpi, 1:1"
+msgstr "300 dpi，1:1"
+
+msgid "In the print dialog pick the label printer driver; its paper size must match the label and the scale must stay at 100%."
+msgstr "在打印对话框中选择标签打印机驱动；驱动中的纸张尺寸须与标签一致，缩放保持 100%。"
+
+msgid "Print rotation"
+msgstr "打印方向（内容旋转）"
+
+msgid "0° (label as previewed)"
+msgstr "0°（与预览一致）"
+
+msgid "90° clockwise (portrait paper)"
+msgstr "顺时针 90°（竖版纸张）"
+
+msgid "180°"
+msgstr "180°"
+
+msgid "270° clockwise"
+msgstr "顺时针 270°"
+
+msgid "Only the browser print view rotates; the PDF/PNG downloads are never rotated. Use the angle that makes the label print upright on your printer."
+msgstr "仅浏览器打印视图会旋转，PDF/PNG 下载不受影响。请选择能让标签在打印机上正向输出的角度。"
+
+msgid "Raster rotation"
+msgstr "内容旋转"
+
+msgid "If the label comes out sideways, try another angle - the printer driver decides the paper orientation, not the browser dialog."
+msgstr "若标签打出来是侧向的，请换一个角度：纸张方向由打印机驱动决定，而不是浏览器对话框。"
+
+msgid "Print in browser"
+msgstr "浏览器打印（批量）"
+
+msgid "Nothing to print."
+msgstr "没有可打印的内容。"
+
+msgid "The print job has expired, please run the action again."
+msgstr "打印任务已过期，请重新执行该批量操作。"
+
+msgid "No printable asset in the selection."
+msgstr "所选资产中没有可打印的内容。"

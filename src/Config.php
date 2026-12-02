@@ -21,8 +21,7 @@ class Config extends CommonDBTM {
 
    static $table = 'glpi_plugin_qrcodelabel_configs';
 
-   // $rightname is inherited from CommonGLPI and assigned at runtime in
-   // plugin_init_qrcodelabel() — see the note in Label.php (GLPI 12 typed it).
+   public static string $rightname = 'plugin_qrcodelabel_config';
 
    /** HTML-escape for output in attributes and text nodes. */
    private static function e($value): string {
@@ -45,6 +44,8 @@ class Config extends CommonDBTM {
          'output_format' => 'pdf',
          'show_location' => 0,
          'label_fields'  => '',
+         'line_spacing'  => 1.00,
+         'print_rotate'  => 0,
       ];
 
       $config = new self();
@@ -80,6 +81,7 @@ class Config extends CommonDBTM {
          '24mm' => '24 mm (Brother)',
          '25mm' => '25 mm',
          '36mm' => '36 mm (Brother)',
+         '40mm' => '90 × 40 mm (GP-1134T)',
          '50mm' => '50 mm',
       ], ['value' => $config['tape_size'], 'width' => '170']);
       echo "</td>";
@@ -128,7 +130,7 @@ class Config extends CommonDBTM {
 
       // ── Output format (PDF / PNG / both) ───────────────────────────────
       echo "<tr class='tab_bg_1'>";
-      echo "<td>" . __('Output format', 'qrcodelabel') . "</td><td colspan='3'>";
+      echo "<td>" . __('Output format', 'qrcodelabel') . "</td><td>";
       Dropdown::showFromArray('output_format', [
          'pdf'  => __('PDF (label sheet)', 'qrcodelabel'),
          'png'  => __('PNG (Brother P-Touch Cube)', 'qrcodelabel'),
@@ -137,7 +139,24 @@ class Config extends CommonDBTM {
          'value' => $config['output_format'] ?? 'pdf',
          'width' => '300',
       ]);
+      echo "</td>";
+      // Thermal drivers own the paper orientation: the browser dialog only
+      // proposes a size, so a landscape raster can be clipped when the media is
+      // fed along its long side. Rotating the raster is the only reliable fix.
+      echo "<td>" . __('Print rotation', 'qrcodelabel') . "</td><td>";
+      Dropdown::showFromArray('print_rotate', [
+         0   => __('0° (label as previewed)', 'qrcodelabel'),
+         90  => __('90° clockwise (portrait paper)', 'qrcodelabel'),
+         180 => __('180°', 'qrcodelabel'),
+         270 => __('270° clockwise', 'qrcodelabel'),
+      ], [
+         'value' => Label::sanitizeRotation($config['print_rotate'] ?? 0),
+         'width' => '300',
+      ]);
       echo "</td></tr>";
+      echo "<tr class='tab_bg_1'><td colspan='4' style='color:#666'>"
+         . self::e(__('Only the browser print view rotates; the PDF/PNG downloads are never rotated. Use the angle that makes the label print upright on your printer.', 'qrcodelabel'))
+         . "</td></tr>";
 
       // ── Save button ───────────────────────────────────────────────────────
       echo "<tr><td class='tab_bg_1' colspan='4' align='center'>";
@@ -200,6 +219,8 @@ class Config extends CommonDBTM {
       $targetName   = '';
       $targetInherit = false;
       $targetMode    = (string)($config['color_mode'] ?? 'bw');
+      $targetTape    = (string)($config['tape_size'] ?? '36mm');
+      $spacingRaw    = $config['line_spacing'] ?? null;
       $fields = null;
       if ($profileId > 0) {
          global $DB;
@@ -213,6 +234,8 @@ class Config extends CommonDBTM {
             $targetName    = (string)$row['name'];
             $targetInherit = trim((string)($row['label_fields'] ?? '')) === '';
             $targetMode    = (string)($row['color_mode'] ?? $targetMode);
+            $targetTape    = (string)($row['tape_size'] ?? $targetTape);
+            $spacingRaw    = $row['line_spacing'] ?? null;
             $fields = Fields::parse(
                $targetInherit ? ($config['label_fields'] ?? null) : $row['label_fields'],
                $config
@@ -223,8 +246,11 @@ class Config extends CommonDBTM {
          $profileId  = 0;
          $target     = 'global';
          $targetName = __('Global content', 'qrcodelabel');
+         $targetTape = (string)($config['tape_size'] ?? '36mm');
          $fields     = Fields::parse($config['label_fields'] ?? null, $config);
       }
+      // Effective spacing for the current edit target (profile value wins).
+      $spacing = Fields::spacing($spacingRaw, $config['line_spacing'] ?? null);
 
       $styleLabels = [
          ''   => __('Normal', 'qrcodelabel'),
@@ -361,13 +387,32 @@ class Config extends CommonDBTM {
       echo "</td>";
       echo "</tr>";
 
+      // ── Line spacing ─────────────────────────────────────────────────────
+      echo "<tr class='tab_bg_1'><td colspan='8'>";
+      echo "<strong>" . __('Line spacing', 'qrcodelabel') . "</strong>&nbsp;&nbsp;";
+      echo "<input type='number' name='lf_spacing' id='qrcl_lf_spacing' value='"
+         . self::e(number_format($spacing, 2, '.', '')) . "' min='"
+         . self::e((string)Fields::SPACING_MIN) . "' max='" . self::e((string)Fields::SPACING_MAX) . "' step='0.05' style='width:6em'>";
+      echo "&nbsp;<span class='small text-muted'>"
+         . self::e(__('1.00 = default layout. Above 1 adds air between the lines (the text shrinks to fit), below 1 packs them tighter.', 'qrcodelabel'))
+         . "</span>";
+      echo "</td></tr>";
+
       // ── Preview ───────────────────────────────────────────────────────────
-      echo "<tr><th colspan='8'>" . __('Preview (36 mm)', 'qrcodelabel') . "</th></tr>";
+      // Follow the tape actually used by this edit target (the print profile's
+      // own tape size, else the global one) instead of a hardcoded 70 × 36 mm
+      // box, which misrepresented a 90 × 40 mm label.
+      $tapePreview = Label::getTapeSize($targetTape) ?? Label::getTapeSize('36mm');
+      $prevW = (float)$tapePreview['label_w'];
+      $prevH = (float)$tapePreview['label_h'];
+      echo "<tr><th colspan='8'>"
+         . self::e(sprintf(__('Preview (%s)', 'qrcodelabel'), $prevW . ' × ' . $prevH . ' mm'))
+         . "</th></tr>";
       echo "<tr class='tab_bg_1'><td colspan='8' align='center'>";
-      echo "<div id='qrcl_preview' style='display:inline-block;width:70mm;height:36mm;box-sizing:border-box;"
+      echo "<div id='qrcl_preview' style='display:inline-block;width:{$prevW}mm;height:{$prevH}mm;max-width:100%;box-sizing:border-box;"
          . "border:1px solid #ccc;padding:2mm 3mm;text-align:left;background:#fff;color:#000;overflow:hidden'></div>";
       echo "<div class='text-muted small mt-1'>"
-         . self::e(__('Approximate rendering. The generator also tightens spacing and shrinks the text when a label is too small.', 'qrcodelabel'))
+         . self::e(__('Approximate rendering. The generator also shrinks the text when the lines, including the line spacing, do not fit on the label.', 'qrcodelabel'))
          . "</div>";
       echo "</td></tr>";
 
@@ -431,6 +476,9 @@ function qrclRenderPreview() {
       return el ? el.value : '';
    }
    var html = '';
+   var spacing = parseFloat(val('lf_spacing'));
+   if (!(spacing > 0)) { spacing = 1; }
+   spacing = Math.max(0.7, Math.min(3, spacing));
    for (var i = 0; i < count; i++) {
       var key = val('lf_key_' + i);
       if (!key) { continue; }
@@ -439,7 +487,8 @@ function qrclRenderPreview() {
       var pt = parseFloat(val('lf_pt_' + i)) || 6;
       var style = val('lf_style_' + i);
       var align = val('lf_align_' + i);
-      html += '<div style="font-size:' + (pt * 1.333).toFixed(1) + 'px;line-height:1.15;'
+      html += '<div style="font-size:' + (pt * 1.333).toFixed(1) + 'px;'
+         + 'line-height:' + (1.15 * spacing).toFixed(2) + ';'
          + 'font-weight:' + (style.indexOf('B') >= 0 ? 'bold' : 'normal') + ';'
          + 'font-style:' + (style.indexOf('I') >= 0 ? 'italic' : 'normal') + ';'
          + 'color:' + (colors[val('lf_color_' + i)] || '#000') + ';'
@@ -481,6 +530,7 @@ JS;
          '24mm' => '24 mm (Brother)',
          '25mm' => '25 mm',
          '36mm' => '36 mm (Brother)',
+         '40mm' => '90 × 40 mm (GP-1134T)',
          '50mm' => '50 mm',
       ];
       $pageSizeOptions = ['A4' => 'A4', 'A3' => 'A3', 'LETTER' => 'Letter', 'LEGAL' => 'Legal'];

@@ -51,6 +51,16 @@ class Fields {
    private const MAX_PT = 30.0;
 
    /**
+    * Line spacing multiplier, applied to the natural baseline pitch
+    * (1.2 × font size). 1.00 reproduces the historical layout; higher values
+    * force the generator to shrink the text so that the lines keep more air,
+    * lower values pack the lines tighter.
+    */
+   public const SPACING_DEFAULT = 1.0;
+   public const SPACING_MIN     = 0.70;
+   public const SPACING_MAX     = 3.00;
+
+   /**
     * All selectable fields: key => [label, sample value used by the preview].
     *
     * A key that does not exist on a given asset type simply renders nothing,
@@ -82,6 +92,9 @@ class Fields {
          'last_inventory_update' => ['label' => __('Last inventory date', 'qrcodelabel'), 'sample' => '01/02/2024'],
          'warranty_date' => ['label' => __('Warranty end', 'qrcodelabel'),      'sample' => '31/12/2026'],
          'purchase_date' => ['label' => __('Purchase date', 'qrcodelabel'),     'sample' => '01/06/2023'],
+        'use_date'    => ['label' => __('Use date', 'qrcodelabel'),            'sample' => '15/07/2023'],
+        'order_date'  => ['label' => __('Order date', 'qrcodelabel'),          'sample' => '20/05/2023'],
+        'delivery_date' => ['label' => __('Delivery date', 'qrcodelabel'),     'sample' => '10/06/2023'],
          'id'          => ['label' => __('ID', 'qrcodelabel'),                  'sample' => '1234'],
          'owner_text'  => ['label' => __('Owner text (global setting)', 'qrcodelabel'), 'sample' => 'Property of ACME'],
          'url'         => ['label' => __('Asset URL', 'qrcodelabel'),           'sample' => 'http://glpi/front/computer.form.php?id=1'],
@@ -266,6 +279,26 @@ class Fields {
    }
 
    /**
+    * Normalise a line spacing multiplier.
+    *
+    * A profile with its own value overrides the global one; an empty/absent
+    * value falls back, and a miss falls back to the historical 1.00 layout.
+    *
+    * @param mixed $value    Value of the current scope (profile or global).
+    * @param mixed $fallback Value of the parent scope.
+    */
+   public static function spacing($value, $fallback = null): float {
+      $value = is_numeric($value) ? (float)$value : 0.0;
+      if ($value <= 0.0) {
+         $value = is_numeric($fallback) ? (float)$fallback : 0.0;
+      }
+      if ($value <= 0.0) {
+         $value = self::SPACING_DEFAULT;
+      }
+      return round(max(self::SPACING_MIN, min(self::SPACING_MAX, $value)), 2);
+   }
+
+   /**
     * Read the posted rows of the configuration form, in display order.
     *
     * @param array  $post   $_POST
@@ -371,9 +404,27 @@ class Fields {
       }
 
       // Dates, normalised to DD/MM/YYYY.
-      foreach (['date_creation', 'date_mod', 'last_inventory_update', 'warranty_date', 'purchase_date'] as $key) {
+      foreach (['date_creation', 'date_mod', 'last_inventory_update'] as $key) {
          if ($item->isField($key)) {
             $values[$key] = self::formatDate((string)($fields[$key] ?? ''));
+         }
+      }
+
+      // Financial / lifecycle dates (Management tab) live in glpi_infocoms,
+      // not on the asset table: warranty_date, buy_date (purchase), order_date,
+      // delivery_date and use_date. A column that does exist on the item wins.
+      $infocomDates = [
+         'purchase_date' => 'buy_date',
+         'warranty_date' => 'warranty_date',
+         'order_date'    => 'order_date',
+         'delivery_date' => 'delivery_date',
+         'use_date'      => 'use_date',
+      ];
+      foreach ($infocomDates as $key => $column) {
+         if ($item->isField($key)) {
+            $values[$key] = self::formatDate((string)($fields[$key] ?? ''));
+         } else {
+            $values[$key] = self::formatDate(self::infocomValue($item, $column));
          }
       }
 
@@ -700,6 +751,42 @@ class Fields {
          ? $entity->getFriendlyName()
          : (string)($entity->fields['name'] ?? '');
       return Label::rawText(trim((string)$name));
+   }
+
+   /**
+    * Read one column of the item's financial record (glpi_infocoms).
+    *
+    * GLPI keeps warranty, purchase (buy_date), order, delivery and use dates
+    * in glpi_infocoms keyed by itemtype + items_id — they are not columns of
+    * the asset table, so isField() returns false for them.
+    *
+    * @return string raw stored value ('' when no record or empty column)
+    */
+   private static function infocomValue(CommonDBTM $item, string $column): string {
+      global $DB;
+
+      if (!($DB instanceof \DBmysql) || !$DB->tableExists('glpi_infocoms')) {
+         return '';
+      }
+
+      try {
+         $rows = $DB->request([
+            'SELECT' => [$column],
+            'FROM'   => 'glpi_infocoms',
+            'WHERE'  => [
+               'itemtype' => $item->getType(),
+               'items_id' => (int)$item->getID(),
+            ],
+            'LIMIT'  => 1,
+         ]);
+         foreach ($rows as $row) {
+            return trim((string)($row[$column] ?? ''));
+         }
+      } catch (\Throwable $e) {
+         return '';
+      }
+
+      return '';
    }
 
    /** YYYY-MM-DD[ hh:mm:ss] → DD/MM/YYYY ('' when the date is empty). */

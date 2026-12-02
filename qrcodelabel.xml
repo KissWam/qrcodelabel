@@ -20,9 +20,39 @@
    <readme>https://raw.githubusercontent.com/tienou/glpi-qrcodelabel/main/README.md</readme>
    <changelog>https://github.com/tienou/glpi-qrcodelabel/releases</changelog>
    <authors>
-      <author>Etienne Gaillard</author>
+      <author>KISSWAM</author>
    </authors>
    <versions>
+      <version>
+         <num>1.8.12</num>
+         <compatibility>~12.0.0</compatibility>
+         <download_url>https://github.com/tienou/glpi-qrcodelabel/releases/download/v1.8.12/qrcodelabel-1.8.12.tar.bz2</download_url>
+      </version>
+      <version>
+         <num>1.8.11</num>
+         <compatibility>~12.0.0</compatibility>
+         <download_url>https://github.com/tienou/glpi-qrcodelabel/releases/download/v1.8.11/qrcodelabel-1.8.11.tar.bz2</download_url>
+      </version>
+      <version>
+         <num>1.8.10</num>
+         <compatibility>~12.0.0</compatibility>
+         <download_url>https://github.com/tienou/glpi-qrcodelabel/releases/download/v1.8.10/qrcodelabel-1.8.10.tar.bz2</download_url>
+      </version>
+      <version>
+         <num>1.8.5</num>
+         <compatibility>~12.0.0</compatibility>
+         <download_url>https://github.com/tienou/glpi-qrcodelabel/releases/download/v1.8.5/qrcodelabel-1.8.5.tar.bz2</download_url>
+      </version>
+      <version>
+         <num>1.8.4</num>
+         <compatibility>~12.0.0</compatibility>
+         <download_url>https://github.com/tienou/glpi-qrcodelabel/releases/download/v1.8.4/qrcodelabel-1.8.4.tar.bz2</download_url>
+      </version>
+      <version>
+         <num>1.8.3</num>
+         <compatibility>~12.0.0</compatibility>
+         <download_url>https://github.com/tienou/glpi-qrcodelabel/releases/download/v1.8.3/qrcodelabel-1.8.3.tar.bz2</download_url>
+      </version>
       <version>
          <num>1.8.2</num>
          <compatibility>~12.0.0</compatibility>
